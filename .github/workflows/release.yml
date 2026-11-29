@@ -1,11 +1,10 @@
 name: Wydanie
 
-# Creates a GitHub release (vX.Y.Z) whenever the version in manifest.json
-# is new. HACS then shows that version instead of a commit hash.
+# On every push to main: creates release vX.Y.Z from manifest.json if it
+# does not exist yet. HACS then shows that version instead of a commit hash.
 on:
   push:
     branches: [main]
-    paths: ["custom_components/nawadnianie/manifest.json"]
   workflow_dispatch:
 
 permissions:
