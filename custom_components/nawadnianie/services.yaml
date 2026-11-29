@@ -1,0 +1,84 @@
+run_program:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+    program:
+      required: true
+      selector:
+        text:
+    now:
+      default: false
+      selector:
+        boolean:
+run_zone:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+    zone:
+      required: true
+      selector:
+        text:
+    minutes:
+      selector:
+        number:
+          min: 0.5
+          max: 600
+          step: 0.5
+          unit_of_measurement: min
+    now:
+      default: false
+      selector:
+        boolean:
+rain_delay:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+    hours:
+      default: 24
+      selector:
+        number:
+          min: 0
+          max: 720
+          unit_of_measurement: h
+stop:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+pause:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+resume:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+skip_zone:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+clear_rain_delay:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie
+refresh_weather:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: nawadnianie

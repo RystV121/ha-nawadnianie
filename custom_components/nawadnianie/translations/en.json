@@ -1,0 +1,229 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Irrigation",
+        "description": "Pick the valves (switch/valve) – each becomes a zone. Programs and the rest are set up in the Nawadnianie card.",
+        "data": {
+          "name": "Name",
+          "valves": "Valves / zones",
+          "weather_entity": "Weather forecast",
+          "rain_sensor": "Rain sensor (optional)"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Data sources and notifications",
+        "data": {
+          "weather_entity": "Weather forecast",
+          "rain_sensor": "Rain sensor",
+          "temperature_sensor": "Outdoor temperature (station)",
+          "rain_today_sensor": "Rain today in mm (station)",
+          "wind_sensor": "Wind km/h (station)",
+          "water_meter": "Water meter (l or m³ total)",
+          "weather_mode": "When the weather says no",
+          "notify_targets": "Notify",
+          "add_valves": "Add valves as new zones"
+        }
+      }
+    }
+  },
+  "selector": {
+    "weather_mode": {
+      "options": {
+        "auto": "Skip automatically",
+        "ask": "Ask with a notification",
+        "notify": "Notify only",
+        "off": "Ignore weather"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "automatic": {
+        "name": "Automatic schedule"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "watering": "Watering",
+          "soaking": "Soaking",
+          "paused": "Paused",
+          "delay": "Between zones",
+          "rain_delay": "Rain delay",
+          "disabled": "Disabled"
+        }
+      },
+      "next_run": {
+        "name": "Next run"
+      },
+      "remaining": {
+        "name": "Time left"
+      },
+      "factor": {
+        "name": "Weather adjustment"
+      },
+      "rain_probability": {
+        "name": "Rain probability"
+      },
+      "water_total": {
+        "name": "Water used"
+      },
+      "water_today": {
+        "name": "Water today"
+      }
+    },
+    "binary_sensor": {
+      "watering": {
+        "name": "Watering"
+      },
+      "weather_skip": {
+        "name": "Weather: skip watering"
+      }
+    },
+    "select": {
+      "weather_mode": {
+        "name": "Weather mode",
+        "state": {
+          "auto": "Skip automatically",
+          "ask": "Ask with a notification",
+          "notify": "Notify only",
+          "off": "Ignore weather"
+        }
+      }
+    },
+    "button": {
+      "stop": {
+        "name": "Stop all"
+      },
+      "skip_zone": {
+        "name": "Next zone"
+      },
+      "rain_delay": {
+        "name": "Pause for 24 h"
+      }
+    }
+  },
+  "services": {
+    "run_program": {
+      "name": "Run program",
+      "description": "Runs a program now (weather is not checked).",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id (empty = the only one)"
+        },
+        "program": {
+          "name": "Program",
+          "description": "Program name or id"
+        },
+        "now": {
+          "name": "Interrupt current",
+          "description": "Stop what runs and start now"
+        }
+      }
+    },
+    "run_zone": {
+      "name": "Run zone",
+      "description": "Waters one zone for the given time.",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone name or id"
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Run time"
+        },
+        "now": {
+          "name": "Interrupt current",
+          "description": "Stop what runs"
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop all",
+      "description": "Stop all",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        }
+      }
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Pause",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "Resume",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        }
+      }
+    },
+    "skip_zone": {
+      "name": "Next zone",
+      "description": "Next zone",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        }
+      }
+    },
+    "clear_rain_delay": {
+      "name": "Clear rain delay",
+      "description": "Clear rain delay",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        }
+      }
+    },
+    "refresh_weather": {
+      "name": "Refresh weather",
+      "description": "Refresh weather",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        }
+      }
+    },
+    "rain_delay": {
+      "name": "Rain delay",
+      "description": "No scheduled watering for N hours.",
+      "fields": {
+        "entry_id": {
+          "name": "Controller",
+          "description": "Entry id"
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "How many hours"
+        }
+      }
+    }
+  }
+}

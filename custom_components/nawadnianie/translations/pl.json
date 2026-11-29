@@ -1,0 +1,229 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nawadnianie",
+        "description": "Wybierz zawory (switch/valve) – każdy stanie się sekcją. Programy, czasy i resztę ustawisz potem w karcie Nawadnianie.",
+        "data": {
+          "name": "Nazwa",
+          "valves": "Zawory / sekcje",
+          "weather_entity": "Prognoza pogody (weather)",
+          "rain_sensor": "Czujnik deszczu (opcjonalnie)"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Źródła danych i powiadomienia",
+        "data": {
+          "weather_entity": "Prognoza pogody (weather)",
+          "rain_sensor": "Czujnik deszczu",
+          "temperature_sensor": "Temperatura zewnętrzna (stacja)",
+          "rain_today_sensor": "Opad dziś w mm (stacja)",
+          "wind_sensor": "Wiatr km/h (stacja)",
+          "water_meter": "Wodomierz (licznik l lub m³)",
+          "weather_mode": "Gdy pogoda mówi „nie podlewaj”",
+          "notify_targets": "Powiadomienia do",
+          "add_valves": "Dodaj zawory jako nowe sekcje"
+        }
+      }
+    }
+  },
+  "selector": {
+    "weather_mode": {
+      "options": {
+        "auto": "Automatycznie pomijaj",
+        "ask": "Pytaj powiadomieniem",
+        "notify": "Tylko powiadom",
+        "off": "Ignoruj pogodę"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "automatic": {
+        "name": "Harmonogram automatyczny"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Czeka",
+          "watering": "Podlewa",
+          "soaking": "Wsiąka",
+          "paused": "Pauza",
+          "delay": "Przerwa",
+          "rain_delay": "Wstrzymane",
+          "disabled": "Wyłączone"
+        }
+      },
+      "next_run": {
+        "name": "Następne podlewanie"
+      },
+      "remaining": {
+        "name": "Pozostały czas"
+      },
+      "factor": {
+        "name": "Korekta pogodowa"
+      },
+      "rain_probability": {
+        "name": "Szansa deszczu"
+      },
+      "water_total": {
+        "name": "Zużycie wody"
+      },
+      "water_today": {
+        "name": "Woda dziś"
+      }
+    },
+    "binary_sensor": {
+      "watering": {
+        "name": "Podlewa"
+      },
+      "weather_skip": {
+        "name": "Pogoda: pomiń podlewanie"
+      }
+    },
+    "select": {
+      "weather_mode": {
+        "name": "Tryb pogodowy",
+        "state": {
+          "auto": "Automatycznie pomijaj",
+          "ask": "Pytaj powiadomieniem",
+          "notify": "Tylko powiadom",
+          "off": "Ignoruj pogodę"
+        }
+      }
+    },
+    "button": {
+      "stop": {
+        "name": "Zatrzymaj wszystko"
+      },
+      "skip_zone": {
+        "name": "Następna sekcja"
+      },
+      "rain_delay": {
+        "name": "Wstrzymaj na 24 h"
+      }
+    }
+  },
+  "services": {
+    "run_program": {
+      "name": "Uruchom program",
+      "description": "Uruchamia program teraz (bez sprawdzania pogody).",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu (puste = jedyny sterownik)"
+        },
+        "program": {
+          "name": "Program",
+          "description": "Nazwa lub ID programu"
+        },
+        "now": {
+          "name": "Przerwij bieżące",
+          "description": "Zatrzymaj to, co leci, i startuj od razu"
+        }
+      }
+    },
+    "run_zone": {
+      "name": "Uruchom sekcję",
+      "description": "Podlewa jedną sekcję przez podany czas.",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        },
+        "zone": {
+          "name": "Sekcja",
+          "description": "Nazwa lub ID sekcji"
+        },
+        "minutes": {
+          "name": "Minuty",
+          "description": "Czas podlewania"
+        },
+        "now": {
+          "name": "Przerwij bieżące",
+          "description": "Zatrzymaj to, co leci"
+        }
+      }
+    },
+    "stop": {
+      "name": "Zatrzymaj wszystko",
+      "description": "Zatrzymaj wszystko",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        }
+      }
+    },
+    "pause": {
+      "name": "Pauza",
+      "description": "Pauza",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        }
+      }
+    },
+    "resume": {
+      "name": "Wznów",
+      "description": "Wznów",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        }
+      }
+    },
+    "skip_zone": {
+      "name": "Następna sekcja",
+      "description": "Następna sekcja",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        }
+      }
+    },
+    "clear_rain_delay": {
+      "name": "Wznów harmonogram",
+      "description": "Wznów harmonogram",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        }
+      }
+    },
+    "refresh_weather": {
+      "name": "Odśwież pogodę",
+      "description": "Odśwież pogodę",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        }
+      }
+    },
+    "rain_delay": {
+      "name": "Wstrzymaj harmonogram",
+      "description": "Nie podlewaj automatycznie przez N godzin.",
+      "fields": {
+        "entry_id": {
+          "name": "Sterownik",
+          "description": "ID wpisu"
+        },
+        "hours": {
+          "name": "Godziny",
+          "description": "Na ile godzin"
+        }
+      }
+    }
+  }
+}
