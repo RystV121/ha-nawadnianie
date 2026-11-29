@@ -1,0 +1,32 @@
+name: Wydanie
+
+# Creates a GitHub release (vX.Y.Z) whenever the version in manifest.json
+# is new. HACS then shows that version instead of a commit hash.
+on:
+  push:
+    branches: [main]
+    paths: ["custom_components/nawadnianie/manifest.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wersja z manifestu
+        id: v
+        run: echo "version=$(jq -r .version custom_components/nawadnianie/manifest.json)" >> "$GITHUB_OUTPUT"
+      - name: Spakuj integrację
+        run: cd custom_components/nawadnianie && zip -qr "$GITHUB_WORKSPACE/nawadnianie.zip" . -x '__pycache__/*'
+      - name: Utwórz wydanie
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Wydanie v$V już istnieje"; exit 0
+          fi
+          gh release create "v$V" nawadnianie.zip --target "$GITHUB_SHA" --title "Nawadnianie $V" --generate-notes
