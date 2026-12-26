@@ -7,9 +7,11 @@
  *   title: Ogród       # optional
  *   tab: now           # optional start tab: now | zones | programs | history | settings
  *   embedded: true     # optional, no own background (inside another panel)
+ *   plain: true        # optional, plain HA card look (theme background, 22 px corners) for Mushroom views
+ *   header: false      # optional, hide the card's own title row
  */
 
-const NW_VERSION = "1.0.0";
+const NW_VERSION = "1.0.1";
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const DAYS = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];
@@ -134,7 +136,7 @@ class NawadnianieCard extends HTMLElement {
   _build() {
     this._built = true;
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <ha-card class="${this._config.embedded ? "embedded" : ""}">
+      <ha-card class="${this._config.embedded ? "embedded" : ""} ${this._config.plain ? "plain" : ""}">
         <div class="wrap" id="wrap"></div>
         <div class="toast" id="toast" hidden></div>
       </ha-card>`;
@@ -179,7 +181,7 @@ class NawadnianieCard extends HTMLElement {
     const scroll = keep ? keep.scrollTop : 0;
     const focused = this.shadowRoot.activeElement;
     if (focused && focused.closest && focused.closest(".content") && ["INPUT", "SELECT"].includes(focused.tagName)) return; // don't kill typing
-    wrap.innerHTML = this._header() + `<div class="tabs">${TABS.map(([id, label, ic]) => `<button class="tab ${this._tab === id ? "on" : ""}" data-tab="${id}"><ha-icon icon="${ic}"></ha-icon><span>${label}</span></button>`).join("")}</div>
+    wrap.innerHTML = (this._config.header === false ? "" : this._header()) + `<div class="tabs">${TABS.map(([id, label, ic]) => `<button class="tab ${this._tab === id ? "on" : ""}" data-tab="${id}"><ha-icon icon="${ic}"></ha-icon><span>${label}</span></button>`).join("")}</div>
       <div class="content">${this._content()}</div>`;
     const c = wrap.querySelector(".content");
     if (c) c.scrollTop = scroll;
@@ -906,6 +908,11 @@ ha-card { position: relative; overflow: hidden; border-radius: 26px; border: 1px
 ha-card.embedded { background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0; }
 .wrap { padding: 14px 14px 16px; }
 ha-card.embedded .wrap { padding: 0; }
+ha-card.plain { background: var(--ha-card-background, var(--card-background-color)); border: 1px solid var(--divider-color, rgba(0,0,0,.08)); border-radius: 22px;
+  box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:host([night]) ha-card.plain { border-color: rgba(255,255,255,.08); }
+ha-card.plain .wrap { padding: 14px; }
+ha-card.plain .card, ha-card.plain .zt { background: rgba(127,127,127,.08); }
 .head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .ht { flex: 1; min-width: 0; } .ht .n { font-size: 16px; font-weight: 650; line-height: 1.2; } .ht .s { font-size: 13px; color: var(--sub); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
 .head .ht .n { font-size: 19px; } .head .ht .s b { color: var(--txt); font-weight: 600; }
