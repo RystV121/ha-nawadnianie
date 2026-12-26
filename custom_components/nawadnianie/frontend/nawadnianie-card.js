@@ -11,7 +11,7 @@
  *   header: false      # optional, hide the card's own title row
  */
 
-const NW_VERSION = "1.0.1";
+const NW_VERSION = "1.1.0";
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const DAYS = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];
@@ -93,6 +93,10 @@ class NawadnianieCard extends HTMLElement {
   _ovl() { return this._layer && this._layer.shadowRoot.getElementById("ovl"); }
 
   connectedCallback() {
+    if (!this._popH) {
+      this._popH = () => this._onPop(); window.addEventListener("popstate", this._popH);
+      this._keyH = (e) => { if (e.key === "Escape" && this._sheet) this._closeSheet(); }; window.addEventListener("keydown", this._keyH);
+    }
     if (this._layer && !this._layer.isConnected) document.body.appendChild(this._layer);
     if (!this._timer) this._timer = setInterval(() => this._tick(), 1000);
     if (this._hass && !this._unsub) this._subscribe();
@@ -100,7 +104,9 @@ class NawadnianieCard extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._timer); this._timer = null;
-    if (this._layer) { this._closeSheet(); this._layer.remove(); }
+    // leaving the view: close the sheet without touching browser history (HA is navigating)
+    if (this._layer) { this._closeSheet(true); this._layer.remove(); }
+    if (this._popH) { window.removeEventListener("popstate", this._popH); window.removeEventListener("keydown", this._keyH); this._popH = null; }
     if (this._unsub) { this._unsub.then((u) => u && u()).catch(() => {}); this._unsub = null; }
   }
 
@@ -223,7 +229,7 @@ class NawadnianieCard extends HTMLElement {
     const s = this._snap;
     return `<div class="grid">
       <div class="col">${this._hero()}${(s.pending || []).map((p) => this._askCard(p)).join("")}${this._upcoming()}</div>
-      <div class="col">${this._weatherCard()}${this._delayCard()}${this._todayCard()}</div>
+      <div class="col">${this._weatherCard()}${this._delayCard()}${this._last24()}${this._todayCard()}</div>
     </div>`;
   }
 
@@ -271,10 +277,11 @@ class NawadnianieCard extends HTMLElement {
       <div class="hinfo">
         <div class="k">${disabled ? "Harmonogram wyłączony" : s.status === "rain_delay" ? "Wstrzymane" : "Następne podlewanie"}</div>
         <div class="big">${disabled ? "Tylko ręcznie" : n ? esc(when(n.at)) : noProg ? "Brak programów" : "–"}</div>
-        <div class="meta">${n && !disabled ? `${esc(n.name)} · ${num(n.minutes, 0)} min${s.weather && s.weather.factor && s.weather.factor !== 100 ? ` · korekta ${s.weather.factor}%` : ""}` : noProg ? "Dodaj program w zakładce Programy" : ""}</div>
+        <div class="meta">${n && !disabled ? `${esc(n.name)} · ${num(n.minutes, 0)} min${s.weather && s.weather.factor && s.weather.factor !== 100 ? ` · korekta ${s.weather.factor}%` : ""}` : noProg ? "Nie ma jeszcze żadnego harmonogramu" : ""}</div>
         ${s.would_skip && n && !disabled ? `<div class="warn"><ha-icon icon="mdi:weather-pouring"></ha-icon>Przy tej pogodzie ${s.config.settings.weather_mode === "ask" ? "zapytam, czy podlewać" : "podlewanie zostanie pominięte"}</div>` : ""}
         <div class="btns">
           <button class="pill strong" data-open="run"><ha-icon icon="mdi:play"></ha-icon>Uruchom teraz</button>
+          ${noProg ? `<button class="pill" data-open="wiz"><ha-icon icon="mdi:calendar-plus"></ha-icon>Dodaj harmonogram</button>` : ""}
           ${disabled ? `<button class="pill" data-c="set_enabled" data-enabled="1"><ha-icon icon="mdi:calendar-check"></ha-icon>Włącz harmonogram</button>` : ""}
         </div>
       </div>
@@ -355,7 +362,48 @@ class NawadnianieCard extends HTMLElement {
     return `<div class="card"><div class="sub">Zaplanowane</div>${runs.slice(0, 5).map((r) => `
       <div class="li ${r.skipped || r.delayed ? "off" : ""}">${this._ic("mdi:calendar-clock", "sm", r.skipped || r.delayed ? "" : "#5fd39a")}
         <div class="ht"><div class="n">${esc(when(r.at))}</div><div class="s">${esc(r.name)} · ${num(r.minutes, 0)} min${r.skipped ? " · pominięte" : r.delayed ? " · wstrzymane" : ""}</div></div>
-        <button class="pill sm" data-c="skip_next" data-program_id="${esc(r.program_id)}">${r.skipped ? "Przywróć" : "Pomiń"}</button></div>`).join("")}</div>`;
+        <button class="pill sm" data-c="skip_slot" data-program_id="${esc(r.program_id)}" data-at="${esc(r.at)}">${r.skipped ? "Przywróć" : "Pomiń"}</button></div>`).join("")}</div>`;
+  }
+
+  _last24() {
+    const s = this._snap, now = this._now();
+    const zones = (s.config.zones || []).filter((z) => z.enabled !== false);
+    if (!zones.length) return "";
+    const per = {};
+    for (const h of s.history || []) {
+      if (h.type !== "step" || !h.sec) continue;
+      const t = Date.parse(h.end || h.t);
+      if (isNaN(t) || now - t > 86400000) continue;
+      const e = per[h.zone] || (per[h.zone] = { sec: 0, l: 0, last: 0, bad: false });
+      e.sec += h.sec; e.l += h.l || 0; e.last = Math.max(e.last, t);
+      if (h.status && h.status !== "ok") e.bad = true;
+    }
+    const skips = (s.history || []).filter((h) => h.type === "skip" && now - Date.parse(h.t) < 86400000);
+    return `<div class="card"><div class="sub">Ostatnie 24 h</div>
+      ${zones.map((z) => { const e = per[z.id]; const k = KIND[z.kind] || KIND.other;
+        return `<div class="li ${e ? "" : "off"}">${this._ic(e ? "mdi:check-circle-outline" : "mdi:minus-circle-outline", "sm", e ? (e.bad ? "#ffb547" : k.color) : "")}
+          <div class="ht"><div class="n">${esc(z.name)}</div><div class="s">${e ? `${mins(e.sec)}${e.l ? ` · ${num(e.l, 0)} l` : ""} · ${esc(when(new Date(e.last).toISOString()))}${e.bad ? " · przerwane" : ""}` : "nie podlewana"}</div></div></div>`; }).join("")}
+      ${skips.length ? `<div class="meta">Pominięte: ${skips.map((h) => `${esc(h.run)} (${esc(h.reason)})`).join(", ")}</div>` : ""}
+    </div>`;
+  }
+
+  _weekCard() {
+    const s = this._snap, week = s.week || [];
+    if (!(s.config.programs || []).length) return "";
+    const base = new Date(this._now());
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const label = i === 0 ? "Dziś" : i === 1 ? "Jutro" : d.toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "numeric" });
+      days.push({ label, items: week.filter((w) => { const t = new Date(w.at); return `${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}` === key; }) });
+    }
+    return `<div class="card week"><div class="sub">Plan na 7 dni <span class="dim">· stuknij start, żeby go pominąć</span></div>
+      ${days.map((d) => `<div class="wd"><span class="wl">${esc(d.label)}</span><div class="wi">${d.items.length ? d.items.map((w) => {
+        const t = new Date(w.at).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+        return `<button class="chip ws ${w.skipped || w.delayed ? "off" : ""}" style="--c:${PALETTE[(s.config.programs || []).findIndex((p) => p.id === w.program_id) % PALETTE.length]}"
+          data-c="skip_slot" data-program_id="${esc(w.program_id)}" data-at="${esc(w.at)}" ${w.delayed ? "disabled" : ""}><i></i><b>${t}</b>${esc(w.name)} · ${num(w.minutes, 0)}′${w.skipped ? " · pominięte" : w.delayed ? " · wstrzymane" : ""}</button>`; }).join("") : `<span class="dim">—</span>`}</div></div>`).join("")}
+    </div>`;
   }
 
   // ------------------------------------------------------------ ZONES
@@ -386,7 +434,7 @@ class NawadnianieCard extends HTMLElement {
   _programsTab() {
     const s = this._snap, a = s.active;
     const progs = s.config.programs || [];
-    return `<div class="plist">${progs.map((p) => {
+    return `<div class="plist"><button class="card addp" data-open="wiz" data-id="">${this._ic("mdi:plus", "", "#7b6bff")}<div class="ht"><div class="n">Nowy harmonogram</div><div class="s">kreator krok po kroku: co, jak długo, kiedy, o której</div></div></button>${this._weekCard()}${progs.map((p) => {
       const nxt = (s.next_runs || []).find((r) => r.program_id === p.id);
       const total = p.zones.reduce((t, z) => t + z.minutes, 0);
       const running = a && a.program_id === p.id;
@@ -403,7 +451,6 @@ class NawadnianieCard extends HTMLElement {
         </div>
       </div>`;
     }).join("")}
-    <button class="card addp" data-open="pedit" data-id="">${this._ic("mdi:plus", "", "#7b6bff")}<div class="ht"><div class="n">Nowy program</div><div class="s">godziny, dni, sekcje i czasy</div></div></button>
     </div>`;
   }
 
@@ -540,16 +587,27 @@ class NawadnianieCard extends HTMLElement {
         months: [], zones: [], weather_skip: true, weather_adjust: true };
       if (p.schedule.mode === "interval" && !p.schedule.anchor) p.schedule.anchor = new Date().toISOString().slice(0, 10);
       this._sheet = { type, draft: p };
+    } else if (type === "wiz") {
+      this._sheet = { type, step: 0, zones: {}, same: true, min: 15, when: "daily", days: [0, 1, 2, 3, 4, 5, 6], every: 2,
+        season: "all", times: ["05:00"], name: "", nameTouched: false, weather_skip: true, weather_adjust: true };
     } else if (type === "run") {
       this._sheet = { type, sel: {}, mode: (s.config.programs || []).length ? "program" : "zones" };
     }
     this._drawSheet();
   }
 
-  _closeSheet() {
+  _closeSheet(fromPop) {
     this._sheet = null;
     const o = this._ovl();
     if (o) { o.hidden = true; o.innerHTML = ""; }
+    // the sheet added a history entry (back gesture closes it) – take it off again
+    if (this._pushed && !fromPop) { this._pushed = false; this._ignorePop = true; history.back(); }
+    else if (fromPop) this._pushed = false;
+  }
+
+  _onPop() {
+    if (this._ignorePop) { this._ignorePop = false; return; }
+    if (this._sheet) this._closeSheet(true);
   }
 
   _drawSheet() {
@@ -557,10 +615,13 @@ class NawadnianieCard extends HTMLElement {
     if (!o) return;
     if (!this._sheet) { o.hidden = true; return; }
     const t = this._sheet.type;
-    const body = t === "zone" ? this._zoneSheet() : t === "zedit" ? this._zeditSheet() : t === "pedit" ? this._peditSheet() : t === "run" ? this._runSheet() : t === "confirm" ? this._confirmSheet() : "";
+    const body = t === "zone" ? this._zoneSheet() : t === "zedit" ? this._zeditSheet() : t === "pedit" ? this._peditSheet() : t === "run" ? this._runSheet() : t === "wiz" ? this._wizSheet() : t === "confirm" ? this._confirmSheet() : "";
     const sc = o.querySelector(".sheet");
     const top = sc ? sc.scrollTop : 0;
     o.innerHTML = `<div class="sheet">${body}</div>`;
+    if (o.hidden && !this._pushed) {
+      try { history.pushState(Object.assign({}, history.state, { nwSheet: true }), ""); this._pushed = true; } catch (e) { /* ignore */ }
+    }
     o.hidden = false;
     const ns = o.querySelector(".sheet");
     if (ns) ns.scrollTop = top;
@@ -642,6 +703,7 @@ class NawadnianieCard extends HTMLElement {
     const total = d.zones.reduce((t, z) => t + Number(z.minutes || 0), 0);
     const zrow = (z) => {
       const pz = d.zones.find((x) => x.zone_id === z.id);
+      const pos = d.zones.indexOf(pz);
       const k = KIND[z.kind] || KIND.other;
       const over = pz && pz.minutes > z.max_minutes && !z.cycle_soak;
       return `<div class="pzr ${pz ? "on" : ""}">
@@ -650,9 +712,13 @@ class NawadnianieCard extends HTMLElement {
         <div class="ht"><div class="n">${esc(z.name)}</div><div class="s">${k.name}${z.cycle_soak ? " · cykle" : ""}${over ? ` · <b class="bad">limit ${z.max_minutes} min</b>` : ""}</div></div>
         ${pz ? `<div class="stp sm"><button data-pzd="${esc(z.id)}" data-d="-1"><ha-icon icon="mdi:minus"></ha-icon></button>
           <input type="number" inputmode="decimal" data-pzm="${esc(z.id)}" value="${pz.minutes}" step="1"><em>min</em>
-          <button data-pzd="${esc(z.id)}" data-d="1"><ha-icon icon="mdi:plus"></ha-icon></button></div>` : ""}
+          <button data-pzd="${esc(z.id)}" data-d="1"><ha-icon icon="mdi:plus"></ha-icon></button></div>
+          ${d.zones.length > 1 ? `<div class="ord"><button data-pzup="${esc(z.id)}" ${pos === 0 ? "disabled" : ""}><ha-icon icon="mdi:chevron-up"></ha-icon></button>
+            <button data-pzdn="${esc(z.id)}" ${pos === d.zones.length - 1 ? "disabled" : ""}><ha-icon icon="mdi:chevron-down"></ha-icon></button></div>` : ""}` : ""}
       </div>`;
     };
+    // chosen zones first, in watering order; the others below
+    const ordered = [...d.zones.map((pz) => zones.find((z) => z.id === pz.zone_id)).filter(Boolean), ...zones.filter((z) => !d.zones.some((pz) => pz.zone_id === z.id))];
     return `${this._sheetTop("mdi:calendar-edit", "#7b6bff", d.id ? "Edycja programu" : "Nowy program", "")}
       <label class="fld"><span>Nazwa</span><input data-pf="name" value="${esc(d.name)}"></label>
       <div class="fld"><span>Godziny startu</span><div class="chips">
@@ -667,15 +733,132 @@ class NawadnianieCard extends HTMLElement {
         <label class="fld row2"><span>Licząc od dnia<small>pierwszy dzień podlewania</small></span><input type="date" data-panchor="1" value="${esc(sch.anchor || "")}"></label>` : ""}
       <div class="fld"><span>Sezon <small>nic nie zaznaczone = cały rok</small></span><div class="chips months">${MONTHS.map((n, i) => `<button class="pill sm ${(d.months || []).includes(i + 1) ? "strong" : ""}" data-pmon="${i + 1}">${n}</button>`).join("")}</div></div>
       <div class="fld"><span>Sekcje i czasy <small>kolejność = kolejność podlewania</small></span></div>
-      <div class="pzl">${zones.length ? zones.map(zrow).join("") : `<div class="dim">Najpierw dodaj sekcje</div>`}</div>
+      <div class="pzl">${zones.length ? ordered.map(zrow).join("") : `<div class="dim">Najpierw dodaj sekcje</div>`}</div>
       <div class="fld row2"><span>Pomijaj, gdy pogoda mówi „nie”</span>${this._tg(d.weather_skip, `data-ptg="weather_skip"`)}</div>
       <div class="fld row2"><span>Koryguj czas od temperatury</span>${this._tg(d.weather_adjust, `data-ptg="weather_adjust"`)}</div>
       <div class="sum">Razem <b>${mins(total * 60)}</b> · ${d.start_times.length}× dziennie</div>
       <div class="btns wide">
-        ${d.id ? `<button class="pill stop" data-pdel="1"><ha-icon icon="mdi:delete-outline"></ha-icon>Usuń</button>` : ""}
+        ${d.id ? `<button class="pill stop" data-pdel="1"><ha-icon icon="mdi:delete-outline"></ha-icon>Usuń</button><button class="pill" data-pcopy="1"><ha-icon icon="mdi:content-copy"></ha-icon>Kopiuj</button>` : ""}
         <button class="pill" data-close="1">Anuluj</button>
         <button class="pill strong" data-psave="1" ${d.zones.length && d.start_times.length ? "" : "disabled"}><ha-icon icon="mdi:content-save-outline"></ha-icon>Zapisz</button>
       </div>`;
+  }
+
+  // ------------------------------------------------------------ new schedule wizard
+
+  _wizSchedule(w) {
+    if (w.when === "daily") return { mode: "weekdays", days: [0, 1, 2, 3, 4, 5, 6] };
+    if (w.when === "every") return { mode: "interval", every: w.every, anchor: new Date(this._now()).toISOString().slice(0, 10) };
+    if (w.when === "mwf") return { mode: "weekdays", days: [0, 2, 4] };
+    if (w.when === "weekend") return { mode: "weekdays", days: [5, 6] };
+    return { mode: "weekdays", days: w.days.slice().sort() };
+  }
+
+  _wizWhenText(w) {
+    if (w.when === "daily") return "codziennie";
+    if (w.when === "every") return w.every === 2 ? "co drugi dzień" : `co ${w.every} dni`;
+    if (w.when === "mwf") return "pn, śr, pt";
+    if (w.when === "weekend") return "w weekend";
+    return w.days.length === 7 ? "codziennie" : w.days.slice().sort().map((d) => DAYS[d].toLowerCase()).join(", ");
+  }
+
+  _wizMonths(w) { return w.season === "apr_sep" ? [4, 5, 6, 7, 8, 9] : w.season === "may_aug" ? [5, 6, 7, 8] : []; }
+
+  _wizAutoName(w) {
+    const zones = Object.keys(w.zones).map((id) => this._zone(id)).filter(Boolean);
+    const kinds = new Set(zones.map((z) => z.kind));
+    const what = zones.length === (this._snap.config.zones || []).length && zones.length > 1 ? "Cały ogród"
+      : zones.length === 1 ? zones[0].name : kinds.size === 1 ? (KIND[[...kinds][0]] || KIND.other).name : "Wybrane sekcje";
+    const t = w.times.length ? (Number(w.times[0].slice(0, 2)) < 12 ? "rano" : "wieczorem") : "";
+    return `${what} ${t}`.trim();
+  }
+
+  _wizTemplate(id) {
+    const zones = this._snap.config.zones || [];
+    const pick = (kind) => { const l = zones.filter((z) => z.kind === kind); return l.length ? l : zones; };
+    const set = (list, min) => Object.fromEntries(list.map((z) => [z.id, min]));
+    const sh = this._sheet;
+    if (id === "lawn") Object.assign(sh, { zones: set(pick("lawn"), 15), min: 15, same: true, when: "daily", season: "apr_sep", times: ["05:00"] });
+    if (id === "drip") Object.assign(sh, { zones: set(pick("drip"), 25), min: 25, same: true, when: "every", every: 2, season: "apr_sep", times: ["20:00"] });
+    if (id === "heat") Object.assign(sh, { zones: set(pick("lawn"), 10), min: 10, same: true, when: "daily", season: "may_aug", times: ["05:00", "21:00"] });
+    sh.nameTouched = false;
+    sh.name = this._wizAutoName(sh);
+    sh.step = 5;
+  }
+
+  _wizSheet() {
+    const w = this._sheet, s = this._snap;
+    const zones = s.config.zones || [];
+    const sel = Object.keys(w.zones);
+    const steps = ["Start", "Co podlać", "Jak długo", "Kiedy", "O której", "Gotowe"];
+    const dots = `<div class="wdots">${steps.slice(1).map((n, i) => `<i class="${w.step > i ? "on" : ""} ${w.step === i + 1 ? "cur" : ""}"></i>`).join("")}</div>`;
+    const big = (attr, ic, title, sub, on) => `<button class="wbig ${on ? "on" : ""}" ${attr}>${this._ic(ic, "", on ? "#3ccfe6" : "")}<div class="ht"><div class="n">${title}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>${on ? `<ha-icon class="wck" icon="mdi:check-circle"></ha-icon>` : ""}</button>`;
+    const total = sel.reduce((t, id) => t + Number(w.zones[id] || 0), 0);
+    let body = "", next = true;
+    if (w.step === 0) {
+      body = `<div class="wq">Jak chcesz zacząć?</div>
+        ${big(`data-wtpl="lawn"`, "mdi:sprinkler-variant", "Trawnik rano", "trawniki po 15 min, codziennie 5:00, kwiecień–wrzesień")}
+        ${big(`data-wtpl="drip"`, "mdi:water-outline", "Kropla wieczorem", "linie kroplujące po 25 min, co drugi dzień 20:00")}
+        ${big(`data-wtpl="heat"`, "mdi:white-balance-sunny", "Upał", "trawniki po 10 min, 2× dziennie, maj–sierpień")}
+        ${big(`data-wgo="1"`, "mdi:pencil-plus-outline", "Od zera", "wybierz wszystko sam, krok po kroku")}
+        <button class="pill wlink" data-open="pedit" data-id=""><ha-icon icon="mdi:tune-variant"></ha-icon>Edytor zaawansowany</button>`;
+      next = false;
+    } else if (w.step === 1) {
+      body = `<div class="wq">Które sekcje podlać?</div>
+        <div class="wgrid">${zones.map((z) => { const k = KIND[z.kind] || KIND.other, on = w.zones[z.id] != null;
+          return `<button class="wz ${on ? "on" : ""}" data-wz="${esc(z.id)}" style="--k:${k.color}">${this._ic(z.icon || k.icon, "", on ? k.color : "")}<b>${esc(z.name)}</b><span>${k.name}</span>${on ? `<ha-icon class="wck" icon="mdi:check-circle"></ha-icon>` : ""}</button>`; }).join("")}</div>
+        <div class="btns"><button class="pill sm" data-wzall="1">${sel.length === zones.length ? "Odznacz wszystkie" : "Zaznacz wszystkie"}</button>
+          ${zones.some((z) => z.kind === "lawn") ? `<button class="pill sm" data-wzkind="lawn">Trawniki</button>` : ""}${zones.some((z) => z.kind === "drip") ? `<button class="pill sm" data-wzkind="drip">Kropla</button>` : ""}</div>`;
+      next = sel.length > 0;
+    } else if (w.step === 2) {
+      body = `<div class="wq">Jak długo podlewać?</div>
+        <div class="seg"><button class="${w.same ? "on" : ""}" data-wsame="1">Każda tyle samo</button><button class="${!w.same ? "on" : ""}" data-wsame="0">Osobno</button></div>
+        ${w.same ? `<div class="wmin"><button class="rnd big" data-wmin="-5"><ha-icon icon="mdi:minus"></ha-icon></button><div class="wv"><b>${w.min}</b><span>min na sekcję</span></div>
+          <button class="rnd big" data-wmin="5"><ha-icon icon="mdi:plus"></ha-icon></button></div>
+          <div class="chips wc">${[5, 10, 15, 20, 30, 45].map((m) => `<button class="pill sm ${w.min === m ? "strong" : ""}" data-wminset="${m}">${m} min</button>`).join("")}</div>`
+        : `<div class="pzl">${sel.map((id) => { const z = this._zone(id) || {}; return `<div class="pzr on"><div class="ht"><div class="n">${esc(z.name)}</div></div>
+            <div class="stp"><button data-wzm="${esc(id)}" data-d="-1"><ha-icon icon="mdi:minus"></ha-icon></button><input type="number" inputmode="decimal" data-wzmin="${esc(id)}" value="${w.zones[id]}"><em>min</em>
+            <button data-wzm="${esc(id)}" data-d="1"><ha-icon icon="mdi:plus"></ha-icon></button></div></div>`; }).join("")}</div>`}
+        <div class="sum">Jedno podlewanie: <b>${mins(total * 60)}</b>${sel.length > 1 ? ` · sekcje po kolei` : ""}</div>
+        ${sel.some((id) => { const z = this._zone(id); return z && !z.cycle_soak && w.zones[id] > z.max_minutes; }) ? `<div class="warn"><ha-icon icon="mdi:shield-alert-outline"></ha-icon>Część sekcji ma limit krótszy niż ten czas – zostanie przycięty</div>` : ""}`;
+    } else if (w.step === 3) {
+      body = `<div class="wq">Kiedy podlewać?</div>
+        ${big(`data-wwhen="daily"`, "mdi:calendar-today", "Codziennie", "", w.when === "daily")}
+        ${big(`data-wwhen="every"`, "mdi:calendar-sync", w.when === "every" && w.every !== 2 ? `Co ${w.every} dni` : "Co drugi dzień", "np. kropla", w.when === "every")}
+        ${w.when === "every" ? `<div class="fld row2"><span>Co ile dni</span><div class="stp"><button data-wev="-1"><ha-icon icon="mdi:minus"></ha-icon></button>
+          <input type="number" readonly value="${w.every}"><em>dni</em><button data-wev="1"><ha-icon icon="mdi:plus"></ha-icon></button></div></div>` : ""}
+        ${big(`data-wwhen="mwf"`, "mdi:calendar-week", "Pn, śr, pt", "3× w tygodniu", w.when === "mwf")}
+        ${big(`data-wwhen="weekend"`, "mdi:calendar-weekend", "W weekend", "sobota i niedziela", w.when === "weekend")}
+        ${big(`data-wwhen="custom"`, "mdi:calendar-edit", "Wybrane dni", "", w.when === "custom")}
+        ${w.when === "custom" ? `<div class="chips days">${DAYS.map((n, i) => `<button class="pill sm ${w.days.includes(i) ? "strong" : ""}" data-wday="${i}">${n}</button>`).join("")}</div>` : ""}
+        <div class="fld"><span>Sezon</span><div class="seg"><button class="${w.season === "all" ? "on" : ""}" data-wseason="all">Cały rok</button>
+          <button class="${w.season === "apr_sep" ? "on" : ""}" data-wseason="apr_sep">Kwi–wrz</button><button class="${w.season === "may_aug" ? "on" : ""}" data-wseason="may_aug">Maj–sie</button></div></div>`;
+      next = w.when !== "custom" || w.days.length > 0;
+    } else if (w.step === 4) {
+      const preset = ["04:00", "05:00", "06:00", "19:00", "20:00", "21:00"];
+      body = `<div class="wq">O której?</div><div class="hint">Możesz wybrać kilka godzin. Najlepiej rano, przed 6:00 – mniej wody paruje.</div>
+        <div class="wtimes">${preset.map((t) => `<button class="wt ${w.times.includes(t) ? "on" : ""}" data-wtime="${t}">${t}</button>`).join("")}</div>
+        <div class="fld row2"><span>Inna godzina</span><span class="addt"><input type="time" id="wnewtime" value="07:30"><button class="pill sm" data-wtimeadd="1"><ha-icon icon="mdi:plus"></ha-icon>Dodaj</button></span></div>
+        ${w.times.filter((t) => !preset.includes(t)).length ? `<div class="chips">${w.times.filter((t) => !preset.includes(t)).map((t) => `<span class="chip time">${t}<button data-wtime="${t}"><ha-icon icon="mdi:close"></ha-icon></button></span>`).join("")}</div>` : ""}`;
+      next = w.times.length > 0;
+    } else {
+      if (!w.nameTouched) w.name = this._wizAutoName(w);
+      const months = this._wizMonths(w);
+      body = `<div class="wq">Wszystko gra?</div>
+        <label class="fld"><span>Nazwa</span><input data-wname="1" value="${esc(w.name)}"></label>
+        <div class="wsum">
+          <div class="li" data-wto="1">${this._ic("mdi:sprinkler-variant", "sm", "#3ccfe6")}<div class="ht"><div class="n">${sel.map((id) => esc((this._zone(id) || {}).name)).join(", ")}</div><div class="s">${w.same ? `po ${w.min} min` : "czasy osobno"} · razem ${mins(total * 60)}</div></div><ha-icon icon="mdi:pencil-outline"></ha-icon></div>
+          <div class="li" data-wto="3">${this._ic("mdi:calendar-clock", "sm", "#7b6bff")}<div class="ht"><div class="n">${esc(this._wizWhenText(w))}</div><div class="s">${months.length ? `${MONTHS[months[0] - 1]}–${MONTHS[months[months.length - 1] - 1].toLowerCase()}` : "cały rok"}</div></div><ha-icon icon="mdi:pencil-outline"></ha-icon></div>
+          <div class="li" data-wto="4">${this._ic("mdi:clock-outline", "sm", "#ffb547")}<div class="ht"><div class="n">o ${w.times.slice().sort().join(", ")}</div><div class="s">${w.times.length}× dziennie</div></div><ha-icon icon="mdi:pencil-outline"></ha-icon></div>
+        </div>
+        <div class="fld row2"><span>Pomijaj, gdy pada lub ma padać</span>${this._tg(w.weather_skip, `data-wtg="weather_skip"`)}</div>
+        <div class="fld row2"><span>Dłużej w upał, krócej gdy chłodno</span>${this._tg(w.weather_adjust, `data-wtg="weather_adjust"`)}</div>`;
+      next = sel.length > 0 && w.times.length > 0 && w.name.trim().length > 0;
+    }
+    const nav = w.step === 0 ? "" : `<div class="btns wide wnav"><button class="pill" data-wback="1"><ha-icon icon="mdi:chevron-left"></ha-icon>Wstecz</button>
+      ${w.step < 5 ? `<button class="pill strong" data-wnext="1" ${next ? "" : "disabled"}>Dalej<ha-icon icon="mdi:chevron-right"></ha-icon></button>`
+        : `<button class="pill strong" data-wsave="1" ${next ? "" : "disabled"}><ha-icon icon="mdi:check"></ha-icon>Zapisz harmonogram</button>`}</div>`;
+    return `${this._sheetTop("mdi:calendar-plus", "#3ccfe6", "Nowy harmonogram", w.step ? `Krok ${w.step} z 5 · ${steps[w.step]}` : "")}${w.step ? dots : ""}${body}${nav}`;
   }
 
   _runSheet() {
@@ -689,10 +872,14 @@ class NawadnianieCard extends HTMLElement {
       ${sh.mode === "program" ? (progs.length ? progs.map((p) => `<div class="li">${this._ic("mdi:calendar-clock", "sm", "#7b6bff")}
           <div class="ht"><div class="n">${esc(p.name)}</div><div class="s">${mins(p.zones.reduce((t, z) => t + z.minutes, 0) * 60)} · ${p.zones.length} sekcji</div></div>
           <button class="pill strong sm" data-rprog="${esc(p.id)}">${busy ? "Do kolejki" : "Start"}</button></div>`).join("") : `<div class="dim">Brak programów</div>`)
-        : `${zones.map((z) => { const m = sh.sel[z.id]; const k = KIND[z.kind] || KIND.other; return `<div class="pzr ${m ? "on" : ""}">
+        : `<div class="pzr allrow"><button class="ck ${selCount === zones.length && zones.length ? "on" : ""}" data-rall="1">${selCount === zones.length && zones.length ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}</button>
+            <div class="ht"><div class="n">Wszystkie sekcje</div><div class="s">każda po tyle samo</div></div>
+            <div class="stp sm"><button data-rallm="-1"><ha-icon icon="mdi:minus"></ha-icon></button><input type="number" data-rallmin="1" value="${sh.all || 10}"><em>min</em><button data-rallm="1"><ha-icon icon="mdi:plus"></ha-icon></button></div></div>
+          ${zones.map((z) => { const m = sh.sel[z.id]; const k = KIND[z.kind] || KIND.other; return `<div class="pzr ${m ? "on" : ""}">
             <button class="ck ${m ? "on" : ""}" data-rz="${esc(z.id)}">${m ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}</button>${this._ic(z.icon || k.icon, "sm", m ? k.color : "")}
             <div class="ht"><div class="n">${esc(z.name)}</div></div>
             ${m ? `<div class="stp sm"><button data-rzd="${esc(z.id)}" data-d="-1"><ha-icon icon="mdi:minus"></ha-icon></button><input type="number" data-rzm="${esc(z.id)}" value="${m}"><em>min</em><button data-rzd="${esc(z.id)}" data-d="1"><ha-icon icon="mdi:plus"></ha-icon></button></div>` : ""}</div>`; }).join("")}
+          <div class="sum">Razem <b>${mins(Object.values(sh.sel).reduce((t, m) => t + Number(m || 0), 0) * 60)}</b></div>
           <div class="btns wide"><button class="pill strong" data-rzones="1" ${selCount ? "" : "disabled"}><ha-icon icon="mdi:play"></ha-icon>${busy ? "Do kolejki" : "Start"}${selCount ? ` (${selCount})` : ""}</button></div>`}`;
   }
 
@@ -745,13 +932,16 @@ class NawadnianieCard extends HTMLElement {
     if (d.pzm) { const pz = sh.draft.zones.find((x) => x.zone_id === d.pzm); if (pz) pz.minutes = Math.max(0.5, Number(t.value) || 1); if (commit) this._drawSheet(); return; }
     if (d.pevery) { sh.draft.schedule.every = Math.max(1, Number(t.value) || 1); return; }
     if (d.panchor) { sh.draft.schedule.anchor = t.value; return; }
+    if (d.wname) { sh.name = t.value; sh.nameTouched = true; if (commit) this._drawSheet(); return; }
+    if (d.wzmin) { sh.zones[d.wzmin] = Math.max(1, Number(t.value) || 1); if (commit) this._drawSheet(); return; }
     if (d.rzm) { sh.sel[d.rzm] = Math.max(0.5, Number(t.value) || 1); return; }
+    if (d.rallmin) { sh.all = Math.max(1, Number(t.value) || 10); if (commit) { for (const k of Object.keys(sh.sel)) sh.sel[k] = sh.all; this._drawSheet(); } return; }
   }
 
   async _click(e) {
     const ovl = this._ovl();
     if (e.target === ovl) { if (this._sheet && this._sheet.type === "confirm") { this._sheet = this._sheetBefore; this._drawSheet(); } else this._closeSheet(); return; }
-    const b = e.target.closest("button, [data-open]");
+    const b = e.target.closest("button, [data-open], [data-wto]");
     if (!b || b.disabled) return;
     const d = b.dataset;
     const sh = this._sheet;
@@ -764,11 +954,12 @@ class NawadnianieCard extends HTMLElement {
     if (d.yes && sh && sh.type === "confirm") { const fn = sh.fn; this._sheetBefore = null; this._closeSheet(); return fn(); }
     if (d.alt && sh && sh.type === "confirm" && sh.alt) { const fn = sh.alt.fn; this._sheetBefore = null; this._closeSheet(); return fn(); }
     if (d.open) return this._openSheet(d.open, d.id);
+    if (d.wto && sh && sh.type === "wiz") { sh.step = Number(d.wto); return this._drawSheet(); }
 
     // ---- commands
     if (d.c) {
       const data = {};
-      for (const k of ["program_id", "token", "decision", "mode"]) if (d[k] != null) data[k] = d[k];
+      for (const k of ["program_id", "token", "decision", "mode", "at"]) if (d[k] != null) data[k] = d[k];
       if (d.hours) data.hours = Number(d.hours);
       if (d.enabled != null) data.enabled = d.enabled === "1";
       const run = async () => {
@@ -776,7 +967,7 @@ class NawadnianieCard extends HTMLElement {
         try {
           const r = await this._cmd(d.c, data);
           if (d.c === "run_program") this._toast(this._snap.active ? "Dodano do kolejki" : "Start programu");
-          if (d.c === "skip_next" && r != null) this._toast(r ? "Następne podlewanie pominięte" : "Przywrócono");
+          if ((d.c === "skip_next" || d.c === "skip_slot") && r != null) this._toast(r ? "Ten start zostanie pominięty" : "Przywrócono");
           if (d.c === "rain_delay") this._toast(`Wstrzymano na ${d.hours} h`);
         } finally { b.classList.remove("busy"); }
       };
@@ -855,12 +1046,20 @@ class NawadnianieCard extends HTMLElement {
       const at = p.zones.findIndex((x) => x.zone_id === d.pzt);
       if (at >= 0) p.zones.splice(at, 1);
       else {
-        // keep the order of zones as in the zone list
         const z = this._zone(d.pzt);
         p.zones.push({ zone_id: d.pzt, minutes: z ? Math.min(z.manual_minutes || 10, z.max_minutes || 60) : 10 });
-        const order = (this._snap.config.zones || []).map((x) => x.id);
-        p.zones.sort((a, b2) => order.indexOf(a.zone_id) - order.indexOf(b2.zone_id));
       }
+      return this._drawSheet();
+    }
+    if (d.pzup || d.pzdn) {
+      const i = p.zones.findIndex((x) => x.zone_id === (d.pzup || d.pzdn)), j = d.pzup ? i - 1 : i + 1;
+      if (i >= 0 && j >= 0 && j < p.zones.length) [p.zones[i], p.zones[j]] = [p.zones[j], p.zones[i]];
+      return this._drawSheet();
+    }
+    if (d.pcopy) {
+      const c = clone(p); delete c.id; c.name = `${p.name} (kopia)`; c.enabled = false;
+      this._sheet = { type: "pedit", draft: c };
+      this._toast("Kopia – zmień i zapisz (zapisze się wyłączona)");
       return this._drawSheet();
     }
     if (d.pzd) { const pz = p.zones.find((x) => x.zone_id === d.pzd); if (pz) pz.minutes = Math.max(1, Math.round(pz.minutes + Number(d.d))); return this._drawSheet(); }
@@ -874,9 +1073,56 @@ class NawadnianieCard extends HTMLElement {
       const id = p.id;
       return this._confirm(`Usunąć program „${p.name}”?`, async () => { await this._ws("nawadnianie/delete", { kind: "program", id }); this._toast("Usunięto"); });
     }
+    // ---- wizard
+    if (sh.type === "wiz") {
+      const w = sh, zones = this._snap.config.zones || [];
+      if (d.wtpl) { this._wizTemplate(d.wtpl); return this._drawSheet(); }
+      if (d.wgo) { w.step = 1; return this._drawSheet(); }
+      if (d.wnext) { w.step = Math.min(5, w.step + 1); return this._drawSheet(); }
+      if (d.wback) { w.step = Math.max(0, w.step - 1); return this._drawSheet(); }
+      if (d.wz) { if (w.zones[d.wz] != null) delete w.zones[d.wz]; else w.zones[d.wz] = w.min; return this._drawSheet(); }
+      if (d.wzall) { if (Object.keys(w.zones).length === zones.length) w.zones = {}; else for (const z of zones) w.zones[z.id] = w.zones[z.id] ?? w.min; return this._drawSheet(); }
+      if (d.wzkind) { w.zones = Object.fromEntries(zones.filter((z) => z.kind === d.wzkind).map((z) => [z.id, w.min])); return this._drawSheet(); }
+      if (d.wsame != null) { w.same = d.wsame === "1"; if (w.same) for (const k of Object.keys(w.zones)) w.zones[k] = w.min; return this._drawSheet(); }
+      if (d.wmin || d.wminset) {
+        w.min = d.wminset ? Number(d.wminset) : Math.max(1, Math.min(240, w.min + Number(d.wmin)));
+        for (const k of Object.keys(w.zones)) w.zones[k] = w.min;
+        return this._drawSheet();
+      }
+      if (d.wzm) { w.zones[d.wzm] = Math.max(1, Math.round((w.zones[d.wzm] || w.min) + Number(d.d))); return this._drawSheet(); }
+      if (d.wev) { w.every = Math.max(2, Math.min(14, w.every + Number(d.wev))); return this._drawSheet(); }
+      if (d.wwhen) { w.when = d.wwhen; return this._drawSheet(); }
+      if (d.wday != null) { const i = Number(d.wday), at = w.days.indexOf(i); if (at >= 0) w.days.splice(at, 1); else w.days.push(i); return this._drawSheet(); }
+      if (d.wseason) { w.season = d.wseason; return this._drawSheet(); }
+      if (d.wtime) { const at = w.times.indexOf(d.wtime); if (at >= 0) w.times.splice(at, 1); else w.times.push(d.wtime); w.times.sort(); return this._drawSheet(); }
+      if (d.wtimeadd) { const v = this._layer.shadowRoot.getElementById("wnewtime").value; if (v && !w.times.includes(v)) { w.times.push(v); w.times.sort(); } return this._drawSheet(); }
+      if (d.wtg) { w[d.wtg] = !w[d.wtg]; return this._drawSheet(); }
+      if (d.wsave) {
+        const order = zones.map((z) => z.id);
+        const prog = { name: w.name.trim(), enabled: true, start_times: w.times.slice().sort(), schedule: this._wizSchedule(w), months: this._wizMonths(w),
+          zones: Object.keys(w.zones).sort((a, b2) => order.indexOf(a) - order.indexOf(b2)).map((id) => ({ zone_id: id, minutes: Number(w.zones[id]) })),
+          weather_skip: w.weather_skip, weather_adjust: w.weather_adjust };
+        await this._ws("nawadnianie/save", { kind: "program", data: prog });
+        this._toast(`Zapisano „${prog.name}”`);
+        this._tab = "programs";
+        this._closeSheet();
+        return this._render();
+      }
+    }
     // ---- run sheet
     if (d.rmode) { sh.mode = d.rmode; return this._drawSheet(); }
     if (d.rprog) { await this._cmd("run_program", { program_id: d.rprog }); this._toast(this._snap.active ? "Dodano do kolejki" : "Start"); return this._closeSheet(); }
+    if (d.rall) {
+      const zones = this._snap.config.zones || [];
+      if (Object.keys(sh.sel).length === zones.length) sh.sel = {};
+      else for (const z of zones) sh.sel[z.id] = sh.all || 10;
+      return this._drawSheet();
+    }
+    if (d.rallm) {
+      sh.all = Math.max(1, Math.min(120, (sh.all || 10) + Number(d.rallm)));
+      for (const k of Object.keys(sh.sel)) sh.sel[k] = sh.all;
+      return this._drawSheet();
+    }
     if (d.rz) { if (sh.sel[d.rz]) delete sh.sel[d.rz]; else { const z = this._zone(d.rz); sh.sel[d.rz] = z ? z.manual_minutes : 10; } return this._drawSheet(); }
     if (d.rzd) { sh.sel[d.rzd] = Math.max(1, Math.round((sh.sel[d.rzd] || 10) + Number(d.d))); return this._drawSheet(); }
     if (d.rzones) {
@@ -1023,7 +1269,33 @@ input[type=date], input[type=time] { padding: 8px 10px; }
 .savebar.show { display: flex; }
 .savebar .pill { box-shadow: var(--shadow); }
 /* sheets */
-.ovl { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; background: rgba(10,10,25,.35); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.ovl { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; background: rgba(10,10,25,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); animation: fade .18s ease; }
+:host([night]) .ovl { background: rgba(0,0,0,.62); }
+@keyframes fade { from { opacity: 0; } }
+.wq { font-size: 20px; font-weight: 650; letter-spacing: -.2px; }
+.wdots { display: flex; gap: 6px; margin-top: -6px; } .wdots i { flex: 1; height: 4px; border-radius: 4px; background: var(--line); } .wdots i.on { background: #3ccfe6; } .wdots i.cur { background: linear-gradient(90deg, #3ccfe6, #4f6cf0); }
+.wbig { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; min-height: 64px; border-radius: 18px; border: 1px solid var(--glass-b); background: var(--icon-bg);
+  color: var(--txt); font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+.wbig.on { border-color: rgba(60,207,230,.7); background: rgba(60,207,230,.12); }
+.wbig .ht .n { font-size: 16px; } .wck { color: #3ccfe6; --mdc-icon-size: 24px; flex: none; }
+.inl { display: inline-flex; align-items: center; gap: 8px; color: var(--txt); font-weight: 600; } .inl .rnd { width: 30px; height: 30px; --mdc-icon-size: 16px; }
+.wgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.wz { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; min-height: 104px; border-radius: 18px; border: 1px solid var(--glass-b);
+  background: var(--icon-bg); color: var(--txt); font: inherit; text-align: left; cursor: pointer; }
+.wz b { font-size: 14.5px; line-height: 1.2; } .wz span { font-size: 12px; color: var(--sub); }
+.wz.on { border-color: color-mix(in srgb, var(--k) 70%, transparent); background: color-mix(in srgb, var(--k) 14%, transparent); }
+.wz .wck { position: absolute; top: 10px; right: 10px; color: var(--k); }
+.wmin { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 6px 0; }
+.wv { display: flex; flex-direction: column; align-items: center; min-width: 110px; } .wv b { font-size: 54px; font-weight: 300; letter-spacing: -1px; line-height: 1; } .wv span { font-size: 13px; color: var(--sub); }
+.rnd.big { width: 56px; height: 56px; --mdc-icon-size: 26px; }
+.chips.wc { justify-content: center; }
+.wtimes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.wt { padding: 16px 0; border-radius: 16px; border: 1px solid var(--glass-b); background: var(--icon-bg); color: var(--txt); font: inherit; font-size: 19px; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.wt.on { color: #fff; border-color: transparent; background: linear-gradient(150deg, #3ccfe6, #4f6cf0); }
+.wsum { display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; border-radius: 18px; border: 1px solid var(--glass-b); background: var(--icon-bg); }
+.wsum .li { cursor: pointer; } .wsum .li > ha-icon { color: var(--sub); --mdc-icon-size: 18px; }
+.wlink { align-self: center; background: none; border: 0; color: var(--sub); }
+.wnav { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); padding: 10px 0 4px; margin: 0 0 -4px; background: inherit; }
 .ovl[hidden] { display: none; }
 .sheet { width: min(560px, 100%); max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); box-sizing: border-box;
   border-radius: 26px 26px 0 0; display: flex; flex-direction: column; gap: 14px; color: var(--txt);
@@ -1037,6 +1309,15 @@ input[type=date], input[type=time] { padding: 8px 10px; }
 .pzl { display: flex; flex-direction: column; gap: 6px; margin-top: -6px; }
 .pzr { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 16px; border: 1px solid var(--glass-b); background: var(--icon-bg); }
 .pzr.on { background: var(--card); }
+.pzr.allrow { border-style: dashed; }
+.ord { display: flex; flex-direction: column; gap: 2px; } .ord button { width: 26px; height: 20px; border: 0; border-radius: 6px; background: none; color: var(--sub); padding: 0; cursor: pointer; --mdc-icon-size: 18px; display: grid; place-items: center; }
+.ord button[disabled] { opacity: .25; }
+.week .wd { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: start; padding: 4px 0; border-top: 1px solid var(--line); }
+.week .wd:first-of-type { border-top: 0; }
+.week .wl { font-size: 13px; font-weight: 600; color: var(--sub); padding-top: 6px; text-transform: capitalize; }
+.week .wi { display: flex; flex-wrap: wrap; gap: 6px; } .week .wi .dim { padding-top: 5px; }
+.chip.ws { cursor: pointer; font: inherit; font-size: 13px; padding: 6px 10px; } .chip.ws b { font-weight: 700; margin-right: 2px; }
+.chip.ws.off { opacity: .5; text-decoration: line-through; } .chip.ws[disabled] { cursor: default; }
 .ck { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--sub); background: none; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex: none; --mdc-icon-size: 18px; }
 .ck.on { background: linear-gradient(150deg, #3ccfe6, #4f6cf0); border-color: transparent; }
 .chip.time { padding: 4px 4px 4px 12px; font-size: 15px; font-weight: 600; } .chip.time button { width: 24px; height: 24px; border-radius: 50%; border: 0; background: none; color: var(--sub); cursor: pointer; --mdc-icon-size: 16px; padding: 0; }

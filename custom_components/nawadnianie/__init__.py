@@ -231,6 +231,7 @@ async def ws_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     vol.Optional("enabled"): bool,
     vol.Optional("mode"): str,
     vol.Optional("now"): bool,
+    vol.Optional("at"): str,
 })
 @websocket_api.async_response
 async def ws_command(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -261,6 +262,8 @@ async def ws_command(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         res = await ctrl.answer(msg.get("token", ""), msg.get("decision", "water"))
     elif cmd == "skip_next":
         res = ctrl.toggle_skip_next(msg.get("program_id", ""))
+    elif cmd == "skip_slot":
+        res = ctrl.toggle_skip_slot(msg.get("program_id", ""), msg.get("at", ""))
     elif cmd == "set_enabled":
         await ctrl.set_enabled(msg.get("enabled", True))
     elif cmd == "set_program_enabled":

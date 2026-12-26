@@ -300,3 +300,22 @@ async def test_cycle_soak_run(hass: HomeAssistant, freezer):
     assert c.state["active"] is None
     secs = sum(h["sec"] for h in c.state["history"] if h.get("zone") == a["id"])
     assert 235 <= secs <= 250
+
+
+async def test_week_plan_and_skip_slot(hass: HomeAssistant, freezer):
+    freezer.move_to(dt_util.as_utc(datetime(2026, 6, 10, 12, 0, tzinfo=dt_util.get_time_zone(hass.config.time_zone))))
+    entry, c = await _setup(hass)
+    z = c.config["zones"][0]
+    p = await c.save_program({"name": "Co 2 dni", "start_times": ["05:00", "20:00"], "schedule": {"mode": "interval", "every": 2, "anchor": "2026-06-10"},
+                              "zones": [{"zone_id": z["id"], "minutes": 5}]})
+    week = c.week_plan()
+    # 10.06 20:00, 12.06 05:00+20:00, 14.06, 16.06 -> 7 starts within 7 days
+    assert [w["at"][5:16] for w in week][:3] == ["06-10T20:00", "06-12T05:00", "06-12T20:00"]
+    assert len(week) == 7
+    assert c.toggle_skip_slot(p["id"], week[1]["at"]) is True
+    assert c.week_plan()[1]["skipped"] and not c.week_plan()[0]["skipped"]
+    # the skipped start really does not run
+    freezer.move_to(dt_util.as_utc(datetime(2026, 6, 12, 4, 59, 30, tzinfo=dt_util.get_time_zone(hass.config.time_zone))))
+    await _advance(hass, freezer, 60)
+    assert c.state["active"] is None and any(h["type"] == "skip" for h in c.state["history"])
+    assert c.toggle_skip_slot(p["id"], week[1]["at"]) is False

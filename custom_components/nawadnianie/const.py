@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "nawadnianie"
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 STORAGE_VERSION = 1
 CONFIG_STORE = "nawadnianie.{}"

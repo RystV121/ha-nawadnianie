@@ -1,4 +1,4 @@
-# Nawadnianie – integracja + karta (v1.0.0)
+# Nawadnianie – integracja + karta (v1.1.0)
 
 Integracja Home Assistant (nie dodatek). Steruje zaworami (`switch.*`, `valve.*`), ma programy, osobne czasy sekcji, pogodę, powiadomienia z przyciskami i własną kartę, która **ładuje się sama** – nie trzeba dodawać zasobu.
 
@@ -25,7 +25,13 @@ title: Ogród          # opcjonalnie
 tab: now              # now | zones | programs | history | settings
 ```
 
-Zakładki: **Teraz** (podlewanie na żywo, pytania o deszcz, pogoda, wstrzymanie, plan), **Sekcje** (stuknij → podlej teraz / ustawienia), **Programy** (edycja godzin, dni, sezonu i czasów), **Historia** (wykres 14 dni, zdarzenia), **Ustawienia**.
+Zakładki: **Teraz** (podlewanie na żywo, pytania o deszcz, pogoda, wstrzymanie, plan, ostatnie 24 h), **Sekcje** (stuknij → podlej teraz / ustawienia), **Programy** (kreator „Nowy harmonogram”, plan na 7 dni, edycja godzin, dni, sezonu, czasów i kolejności), **Historia** (wykres 14 dni, zdarzenia), **Ustawienia**.
+
+Opcje karty: `entry_id`, `title`, `tab`, `embedded: true` (bez tła – do osadzania w Panelu Glass), `plain: true` (wygląd zwykłej karty HA – do widoków Mushroom), `header: false` (bez nagłówka), `mode: day|night`.
+
+**Nowy harmonogram bez automatyzacji:** Programy → „Nowy harmonogram” → wybierz szablon albo „Od zera” → sekcje → czas → dni → godziny → Zapisz. Pojedynczy start pominiesz, stukając go w „Planie na 7 dni”.
+
+Ikona integracji jest w `custom_components/nawadnianie/brand/` (widoczna od Home Assistant 2026.3).
 
 ## 3. Panel Glass na tablecie
 

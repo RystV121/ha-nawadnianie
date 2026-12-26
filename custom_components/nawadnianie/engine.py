@@ -956,6 +956,42 @@ class Controller:
             return res
         return None
 
+    def toggle_skip_slot(self, program_id: str, at: str) -> bool | None:
+        """Skip / restore one particular future start of a program."""
+        p = self.program(program_id)
+        t = _parse(at)
+        if not p or t is None:
+            return None
+        key = slot_key(p["id"], dt_util.as_local(t))
+        if key in self.state["skip_slots"]:
+            self.state["skip_slots"].remove(key)
+            res = False
+        else:
+            self.state["skip_slots"].append(key)
+            res = True
+        self._save()
+        self._changed()
+        return res
+
+    def week_plan(self, days: int = 7) -> list[dict]:
+        """Every planned start in the next `days` days (enabled programs)."""
+        now = dt_util.now()
+        end = now + timedelta(days=days)
+        delay = self.rain_delay_until
+        out = []
+        for p in self.config["programs"]:
+            if not p["enabled"]:
+                continue
+            for occ in occurrences(p, now, days=days, limit=60):
+                if occ > end:
+                    break
+                key = slot_key(p["id"], occ)
+                out.append({"program_id": p["id"], "name": p["name"], "at": occ.isoformat(),
+                            "minutes": round(sum(z["minutes"] for z in p["zones"]), 1),
+                            "skipped": key in self.state["skip_slots"], "delayed": bool(delay and occ < delay)})
+        out.sort(key=lambda r: r["at"])
+        return out
+
     async def set_settings(self, data: dict) -> dict:
         old_entities = (self.settings.get("weather_entity"), self.settings.get("rain_sensor"))
         self.config["settings"] = normalize_settings(data, self.settings)
@@ -1079,5 +1115,6 @@ class Controller:
             "totals": self.state["totals"],
             "water_total": self.state["water_total"],
             "schedules": {p["id"]: describe_schedule(p) for p in self.config["programs"]},
+            "week": self.week_plan(),
             "notify_services": sorted(f"notify.{s}" for s in self.hass.services.async_services().get("notify", {}) if s not in ("send_message", "persistent_notification")),
         }
